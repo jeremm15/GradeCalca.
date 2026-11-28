@@ -1,0 +1,293 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user PII profile stored securely per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "principal", "coordinator", "teacher"] },
+        "teacherId": { "type": "string", "maxLength": 64 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "classroomId", "createdAt", "updatedAt"]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Non-PII staff role directory entry for ROOM 101 RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "principal", "coordinator", "teacher"] },
+        "teacherId": { "type": "string", "maxLength": 64 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "classroomId", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted administrator grant keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record with unique QR payload.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "className": { "type": "string", "maxLength": 40 },
+        "rollNumber": { "type": "string", "maxLength": 32 },
+        "qrPayload": { "type": "string", "maxLength": 128 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "name", "className", "rollNumber", "qrPayload", "classroomId", "createdAt", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Faculty member record with subjects, classes, and QR check-in payload.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "subjects": { "type": "array", "description": "Max 10 subjects" },
+        "assignedClasses": { "type": "array", "description": "Max 10 classes" },
+        "qrPayload": { "type": "string", "maxLength": 128 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "name", "subjects", "assignedClasses", "qrPayload", "classroomId", "createdAt", "updatedAt"]
+    },
+    "TimetablePeriod": {
+      "title": "TimetablePeriod",
+      "description": "Scheduled weekly class or break slot in ROOM 101.",
+      "type": "object",
+      "properties": {
+        "dayOfWeek": { "type": "string", "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] },
+        "periodNumber": { "type": "number" },
+        "startTime": { "type": "string", "maxLength": 5, "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+        "endTime": { "type": "string", "maxLength": 5, "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+        "subject": { "type": "string", "maxLength": 80 },
+        "teacherId": { "type": "string", "maxLength": 64 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "className": { "type": "string", "maxLength": 40 },
+        "isBreak": { "type": "boolean" },
+        "gracePeriodMinutes": { "type": "number" },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dayOfWeek", "periodNumber", "startTime", "endTime", "subject", "teacherId", "teacherName", "className", "isBreak", "gracePeriodMinutes", "classroomId", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Student or teacher QR attendance entry for a date and period.",
+      "type": "object",
+      "properties": {
+        "personType": { "type": "string", "enum": ["student", "teacher"] },
+        "personId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "personName": { "type": "string", "maxLength": 120 },
+        "className": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "periodNumber": { "type": "number" },
+        "entryTime": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["present", "late"] },
+        "source": { "type": "string", "enum": ["webcam", "python_bridge", "manual"] },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["personType", "personId", "personName", "className", "date", "periodNumber", "entryTime", "status", "source", "recordedByUid", "classroomId", "createdAt"]
+    },
+    "ClassroomStatus": {
+      "title": "ClassroomStatus",
+      "description": "Real-time occupancy and current period status of ROOM 101.",
+      "type": "object",
+      "properties": {
+        "occupied": { "type": "boolean" },
+        "occupantCount": { "type": "number" },
+        "teacherPresent": { "type": "boolean" },
+        "activeTeacherId": { "type": "string", "maxLength": 64 },
+        "activeTeacherName": { "type": "string", "maxLength": 120 },
+        "currentPeriodNumber": { "type": "number" },
+        "lastEntryAt": { "type": "string", "maxLength": 64 },
+        "emptySince": { "type": "string", "maxLength": 64 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["occupied", "occupantCount", "teacherPresent", "activeTeacherId", "activeTeacherName", "currentPeriodNumber", "classroomId", "updatedAt"]
+    },
+    "SensorReading": {
+      "title": "SensorReading",
+      "description": "ESP32 DHT11/22 and sound sensor telemetry reading.",
+      "type": "object",
+      "properties": {
+        "temperature": { "type": "number" },
+        "humidity": { "type": "number" },
+        "noiseLevel": { "type": "number" },
+        "noiseStatus": { "type": "string", "enum": ["normal", "warning", "alert"] },
+        "deviceId": { "type": "string", "maxLength": 64 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["temperature", "humidity", "noiseLevel", "noiseStatus", "deviceId", "classroomId", "recordedAt"]
+    },
+    "AutomationSettings": {
+      "title": "AutomationSettings",
+      "description": "Device control states, modes, and automation rules for Lights, Fan, and AC.",
+      "type": "object",
+      "properties": {
+        "automationEnabled": { "type": "boolean" },
+        "lightsState": { "type": "boolean" },
+        "lightsMode": { "type": "string", "enum": ["auto", "manual"] },
+        "lightsEntryAuto": { "type": "boolean" },
+        "fanState": { "type": "boolean" },
+        "fanMode": { "type": "string", "enum": ["auto", "manual"] },
+        "fanEntryAuto": { "type": "boolean" },
+        "fanTempAuto": { "type": "boolean" },
+        "fanOnTemp": { "type": "number" },
+        "acState": { "type": "boolean" },
+        "acMode": { "type": "string", "enum": ["auto", "manual"] },
+        "acOnTemp": { "type": "number" },
+        "acOffTemp": { "type": "number" },
+        "occupancyShutdownDelaySec": { "type": "number" },
+        "manualOverrideDurationMin": { "type": "number" },
+        "manualOverrideUntil": { "type": "string", "maxLength": 64 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["automationEnabled", "lightsState", "lightsMode", "lightsEntryAuto", "fanState", "fanMode", "fanEntryAuto", "fanTempAuto", "fanOnTemp", "acState", "acMode", "acOnTemp", "acOffTemp", "occupancyShutdownDelaySec", "manualOverrideDurationMin", "classroomId", "updatedAt"]
+    },
+    "DeviceStatus": {
+      "title": "DeviceStatus",
+      "description": "Authentic ESP32 and Python camera bridge connection diagnostics.",
+      "type": "object",
+      "properties": {
+        "esp32Connected": { "type": "boolean" },
+        "lastSeen": { "type": "string", "maxLength": 64 },
+        "lastError": { "type": "string", "maxLength": 240 },
+        "firmwareVersion": { "type": "string", "maxLength": 40 },
+        "ipAddress": { "type": "string", "maxLength": 64 },
+        "cameraBridgeConnected": { "type": "boolean" },
+        "cameraLastSeen": { "type": "string", "maxLength": 64 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["esp32Connected", "lastSeen", "lastError", "firmwareVersion", "cameraBridgeConnected", "classroomId", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Principal teacher absence alerts and Coordinator noise alerts.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["teacher_absence", "noise_alert"] },
+        "recipientRole": { "type": "string", "enum": ["principal", "coordinator"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 400 },
+        "dedupeKey": { "type": "string", "maxLength": 128 },
+        "teacherId": { "type": "string", "maxLength": 64 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "periodNumber": { "type": "number" },
+        "expectedArrival": { "type": "string", "maxLength": 16 },
+        "overdueMinutes": { "type": "number" },
+        "noiseLevel": { "type": "number" },
+        "noiseStatus": { "type": "string", "maxLength": 32 },
+        "alertDurationSec": { "type": "number" },
+        "status": { "type": "string", "enum": ["unread", "read", "resolved"] },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["type", "recipientRole", "title", "message", "dedupeKey", "status", "classroomId", "createdAt"]
+    },
+    "RoomSettings": {
+      "title": "RoomSettings",
+      "description": "Global ROOM 101 rules, thresholds, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "classroomName": { "type": "string", "maxLength": 64 },
+        "noiseThreshold": { "type": "number" },
+        "noiseDurationSec": { "type": "number" },
+        "teacherGracePeriodMin": { "type": "number" },
+        "studentLateGraceMin": { "type": "number" },
+        "principalAlertsEnabled": { "type": "boolean" },
+        "coordinatorAlertsEnabled": { "type": "boolean" },
+        "autoResolveTeacherAlerts": { "type": "boolean" },
+        "hardwareEndpointUrl": { "type": "string", "maxLength": 240 },
+        "classroomId": { "type": "string", "enum": ["room_101"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classroomName", "noiseThreshold", "noiseDurationSec", "teacherGracePeriodMin", "studentLateGraceMin", "principalAlertsEnabled", "coordinatorAlertsEnabled", "autoResolveTeacherAlerts", "classroomId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated user profiles with email PII."
+    },
+    "/staff_roles/{userId}": {
+      "schema": { "$ref": "#/entities/StaffRole" },
+      "description": "Non-PII staff role directory for ROOM 101."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Admin role grants."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "ROOM 101 student roster."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "ROOM 101 faculty roster."
+    },
+    "/timetable/{periodId}": {
+      "schema": { "$ref": "#/entities/TimetablePeriod" },
+      "description": "ROOM 101 weekly schedule periods."
+    },
+    "/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "QR attendance entries for students and teachers."
+    },
+    "/classroom_status/{docId}": {
+      "schema": { "$ref": "#/entities/ClassroomStatus" },
+      "description": "Live occupancy and active period state."
+    },
+    "/sensor_data/{readingId}": {
+      "schema": { "$ref": "#/entities/SensorReading" },
+      "description": "Live ESP32 temperature, humidity, and noise logs."
+    },
+    "/automation_settings/{docId}": {
+      "schema": { "$ref": "#/entities/AutomationSettings" },
+      "description": "Classroom Light, Fan, and AC automation config and states."
+    },
+    "/device_status/{docId}": {
+      "schema": { "$ref": "#/entities/DeviceStatus" },
+      "description": "Real ESP32 and Python bridge connectivity diagnostics."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Principal and Coordinator operational alerts."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/RoomSettings" },
+      "description": "ROOM 101 configuration settings."
+    }
+  }
+}

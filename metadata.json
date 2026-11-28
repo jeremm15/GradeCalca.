@@ -1,0 +1,6 @@
+{
+  "name": "ROOM 101",
+  "description": "Smart Classroom Automation & Management System integrating webcam QR attendance, weekly timetable scheduling, ESP32 environmental telemetry, and role-based school notifications.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

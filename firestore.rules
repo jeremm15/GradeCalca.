@@ -1,0 +1,449 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Hardened Global Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'jeremmycomms@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (exists(/databases/$(database)/documents/staff_roles/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/staff_roles/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function hasStaffRole(roleName) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/staff_roles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staff_roles/$(request.auth.uid)).data.role == roleName;
+    }
+
+    function isPrincipal() {
+      return hasStaffRole('principal');
+    }
+
+    function isCoordinator() {
+      return hasStaffRole('coordinator');
+    }
+
+    function isTeacher() {
+      return hasStaffRole('teacher');
+    }
+
+    function isRoomStaff() {
+      return isAdmin() || isPrincipal() || isCoordinator() || isTeacher();
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'classroomId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'teacherId', 'classroomId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 256 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['admin', 'principal', 'coordinator', 'teacher'] &&
+        (!('teacherId' in data) || (data.teacherId is string && data.teacherId.size() <= 64)) &&
+        data.classroomId == 'room_101' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffRole(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'classroomId', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'teacherId', 'classroomId', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['admin', 'principal', 'coordinator', 'teacher'] &&
+        (!('teacherId' in data) || (data.teacherId is string && data.teacherId.size() <= 64)) &&
+        data.classroomId == 'room_101' &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['studentId', 'name', 'className', 'rollNumber', 'qrPayload', 'classroomId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'name', 'className', 'rollNumber', 'qrPayload', 'classroomId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.studentId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+        data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 32 &&
+        data.qrPayload is string && data.qrPayload.size() >= 5 && data.qrPayload.size() <= 128 &&
+        data.classroomId == 'room_101' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacher(data) {
+      return data.keys().hasAll(['teacherId', 'name', 'subjects', 'assignedClasses', 'qrPayload', 'classroomId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['teacherId', 'name', 'subjects', 'assignedClasses', 'qrPayload', 'classroomId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.teacherId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.subjects is list && data.subjects.size() >= 1 && data.subjects.size() <= 10 && data.subjects[0] is string &&
+        data.assignedClasses is list && data.assignedClasses.size() >= 1 && data.assignedClasses.size() <= 10 && data.assignedClasses[0] is string &&
+        data.qrPayload is string && data.qrPayload.size() >= 5 && data.qrPayload.size() <= 128 &&
+        data.classroomId == 'room_101' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTimetablePeriod(data) {
+      return data.keys().hasAll(['dayOfWeek', 'periodNumber', 'startTime', 'endTime', 'subject', 'teacherId', 'teacherName', 'className', 'isBreak', 'gracePeriodMinutes', 'classroomId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['dayOfWeek', 'periodNumber', 'startTime', 'endTime', 'subject', 'teacherId', 'teacherName', 'className', 'isBreak', 'gracePeriodMinutes', 'classroomId', 'createdAt', 'updatedAt']) &&
+        data.dayOfWeek in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] &&
+        data.periodNumber is number && data.periodNumber >= 1 && data.periodNumber <= 12 &&
+        data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') &&
+        data.endTime is string && data.endTime.size() == 5 && data.endTime.matches('^[0-2][0-9]:[0-5][0-9]$') &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+        data.teacherId is string && data.teacherId.size() <= 64 &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+        data.isBreak is bool &&
+        data.gracePeriodMinutes is number && data.gracePeriodMinutes >= 0 && data.gracePeriodMinutes <= 60 &&
+        data.classroomId == 'room_101' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['personType', 'personId', 'personName', 'className', 'date', 'periodNumber', 'entryTime', 'status', 'source', 'recordedByUid', 'classroomId', 'createdAt']) &&
+        data.keys().hasOnly(['personType', 'personId', 'personName', 'className', 'date', 'periodNumber', 'entryTime', 'status', 'source', 'recordedByUid', 'classroomId', 'createdAt']) &&
+        data.personType in ['student', 'teacher'] &&
+        isValidId(data.personId) &&
+        data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 120 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+        data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.periodNumber is number && data.periodNumber >= 0 && data.periodNumber <= 12 &&
+        data.entryTime is string && data.entryTime.size() >= 4 && data.entryTime.size() <= 16 &&
+        data.status in ['present', 'late'] &&
+        data.source in ['webcam', 'python_bridge', 'manual'] &&
+        data.recordedByUid == request.auth.uid &&
+        data.classroomId == 'room_101' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidClassroomStatus(data) {
+      return data.keys().hasAll(['occupied', 'occupantCount', 'teacherPresent', 'activeTeacherId', 'activeTeacherName', 'currentPeriodNumber', 'classroomId', 'updatedAt']) &&
+        data.keys().hasOnly(['occupied', 'occupantCount', 'teacherPresent', 'activeTeacherId', 'activeTeacherName', 'currentPeriodNumber', 'lastEntryAt', 'emptySince', 'classroomId', 'updatedAt']) &&
+        data.occupied is bool &&
+        data.occupantCount is number && data.occupantCount >= 0 && data.occupantCount <= 200 &&
+        data.teacherPresent is bool &&
+        data.activeTeacherId is string && data.activeTeacherId.size() <= 64 &&
+        data.activeTeacherName is string && data.activeTeacherName.size() <= 120 &&
+        data.currentPeriodNumber is number && data.currentPeriodNumber >= 0 && data.currentPeriodNumber <= 12 &&
+        (!('lastEntryAt' in data) || (data.lastEntryAt is string && data.lastEntryAt.size() <= 64)) &&
+        (!('emptySince' in data) || (data.emptySince is string && data.emptySince.size() <= 64)) &&
+        data.classroomId == 'room_101' &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSensorReading(data) {
+      return data.keys().hasAll(['temperature', 'humidity', 'noiseLevel', 'noiseStatus', 'deviceId', 'classroomId', 'recordedAt']) &&
+        data.keys().hasOnly(['temperature', 'humidity', 'noiseLevel', 'noiseStatus', 'deviceId', 'classroomId', 'recordedAt']) &&
+        data.temperature is number && data.temperature >= -20 && data.temperature <= 80 &&
+        data.humidity is number && data.humidity >= 0 && data.humidity <= 100 &&
+        data.noiseLevel is number && data.noiseLevel >= 0 && data.noiseLevel <= 150 &&
+        data.noiseStatus in ['normal', 'warning', 'alert'] &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 64 &&
+        data.classroomId == 'room_101' &&
+        data.recordedAt is timestamp;
+    }
+
+    function isValidAutomationSettings(data) {
+      return data.keys().hasAll(['automationEnabled', 'lightsState', 'lightsMode', 'lightsEntryAuto', 'fanState', 'fanMode', 'fanEntryAuto', 'fanTempAuto', 'fanOnTemp', 'acState', 'acMode', 'acOnTemp', 'acOffTemp', 'occupancyShutdownDelaySec', 'manualOverrideDurationMin', 'classroomId', 'updatedAt']) &&
+        data.keys().hasOnly(['automationEnabled', 'lightsState', 'lightsMode', 'lightsEntryAuto', 'fanState', 'fanMode', 'fanEntryAuto', 'fanTempAuto', 'fanOnTemp', 'acState', 'acMode', 'acOnTemp', 'acOffTemp', 'occupancyShutdownDelaySec', 'manualOverrideDurationMin', 'manualOverrideUntil', 'classroomId', 'updatedAt']) &&
+        data.automationEnabled is bool &&
+        data.lightsState is bool &&
+        data.lightsMode in ['auto', 'manual'] &&
+        data.lightsEntryAuto is bool &&
+        data.fanState is bool &&
+        data.fanMode in ['auto', 'manual'] &&
+        data.fanEntryAuto is bool &&
+        data.fanTempAuto is bool &&
+        data.fanOnTemp is number && data.fanOnTemp >= 15 && data.fanOnTemp <= 45 &&
+        data.acState is bool &&
+        data.acMode in ['auto', 'manual'] &&
+        data.acOnTemp is number && data.acOnTemp >= 16 && data.acOnTemp <= 40 &&
+        data.acOffTemp is number && data.acOffTemp >= 14 && data.acOffTemp <= 38 &&
+        data.occupancyShutdownDelaySec is number && data.occupancyShutdownDelaySec >= 0 && data.occupancyShutdownDelaySec <= 3600 &&
+        data.manualOverrideDurationMin is number && data.manualOverrideDurationMin >= 1 && data.manualOverrideDurationMin <= 480 &&
+        (!('manualOverrideUntil' in data) || (data.manualOverrideUntil is string && data.manualOverrideUntil.size() <= 64)) &&
+        data.classroomId == 'room_101' &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceStatus(data) {
+      return data.keys().hasAll(['esp32Connected', 'lastSeen', 'lastError', 'firmwareVersion', 'cameraBridgeConnected', 'classroomId', 'updatedAt']) &&
+        data.keys().hasOnly(['esp32Connected', 'lastSeen', 'lastError', 'firmwareVersion', 'ipAddress', 'cameraBridgeConnected', 'cameraLastSeen', 'classroomId', 'updatedAt']) &&
+        data.esp32Connected is bool &&
+        data.lastSeen is string && data.lastSeen.size() <= 64 &&
+        data.lastError is string && data.lastError.size() <= 240 &&
+        data.firmwareVersion is string && data.firmwareVersion.size() <= 40 &&
+        (!('ipAddress' in data) || (data.ipAddress is string && data.ipAddress.size() <= 64)) &&
+        data.cameraBridgeConnected is bool &&
+        (!('cameraLastSeen' in data) || (data.cameraLastSeen is string && data.cameraLastSeen.size() <= 64)) &&
+        data.classroomId == 'room_101' &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['type', 'recipientRole', 'title', 'message', 'dedupeKey', 'status', 'classroomId', 'createdAt']) &&
+        data.keys().hasOnly(['type', 'recipientRole', 'title', 'message', 'dedupeKey', 'teacherId', 'teacherName', 'subject', 'periodNumber', 'expectedArrival', 'overdueMinutes', 'noiseLevel', 'noiseStatus', 'alertDurationSec', 'status', 'classroomId', 'createdAt', 'resolvedAt']) &&
+        data.type in ['teacher_absence', 'noise_alert'] &&
+        data.recipientRole in ['principal', 'coordinator'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.dedupeKey is string && data.dedupeKey.size() >= 1 && data.dedupeKey.size() <= 128 &&
+        (!('teacherId' in data) || (data.teacherId is string && data.teacherId.size() <= 64)) &&
+        (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 120)) &&
+        (!('subject' in data) || (data.subject is string && data.subject.size() <= 80)) &&
+        (!('periodNumber' in data) || (data.periodNumber is number && data.periodNumber >= 0 && data.periodNumber <= 12)) &&
+        (!('expectedArrival' in data) || (data.expectedArrival is string && data.expectedArrival.size() <= 16)) &&
+        (!('overdueMinutes' in data) || (data.overdueMinutes is number && data.overdueMinutes >= 0 && data.overdueMinutes <= 600)) &&
+        (!('noiseLevel' in data) || (data.noiseLevel is number && data.noiseLevel >= 0 && data.noiseLevel <= 150)) &&
+        (!('noiseStatus' in data) || (data.noiseStatus is string && data.noiseStatus.size() <= 32)) &&
+        (!('alertDurationSec' in data) || (data.alertDurationSec is number && data.alertDurationSec >= 0 && data.alertDurationSec <= 86400)) &&
+        data.status in ['unread', 'read', 'resolved'] &&
+        data.classroomId == 'room_101' &&
+        data.createdAt is timestamp &&
+        (!('resolvedAt' in data) || (data.resolvedAt is string && data.resolvedAt.size() <= 64));
+    }
+
+    function isValidRoomSettings(data) {
+      return data.keys().hasAll(['classroomName', 'noiseThreshold', 'noiseDurationSec', 'teacherGracePeriodMin', 'studentLateGraceMin', 'principalAlertsEnabled', 'coordinatorAlertsEnabled', 'autoResolveTeacherAlerts', 'classroomId', 'updatedAt']) &&
+        data.keys().hasOnly(['classroomName', 'noiseThreshold', 'noiseDurationSec', 'teacherGracePeriodMin', 'studentLateGraceMin', 'principalAlertsEnabled', 'coordinatorAlertsEnabled', 'autoResolveTeacherAlerts', 'hardwareEndpointUrl', 'classroomId', 'updatedAt']) &&
+        data.classroomName is string && data.classroomName.size() >= 1 && data.classroomName.size() <= 64 &&
+        data.noiseThreshold is number && data.noiseThreshold >= 30 && data.noiseThreshold <= 120 &&
+        data.noiseDurationSec is number && data.noiseDurationSec >= 5 && data.noiseDurationSec <= 600 &&
+        data.teacherGracePeriodMin is number && data.teacherGracePeriodMin >= 0 && data.teacherGracePeriodMin <= 60 &&
+        data.studentLateGraceMin is number && data.studentLateGraceMin >= 0 && data.studentLateGraceMin <= 60 &&
+        data.principalAlertsEnabled is bool &&
+        data.coordinatorAlertsEnabled is bool &&
+        data.autoResolveTeacherAlerts is bool &&
+        (!('hardwareEndpointUrl' in data) || (data.hardwareEndpointUrl is string && data.hardwareEndpointUrl.size() <= 240)) &&
+        data.classroomId == 'room_101' &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (isOwner(userId) || isAdmin());
+      allow list: if isVerified() && (existing().uid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isBootstrappedAdmin() || incoming().role == 'teacher');
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /staff_roles/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (isOwner(userId) || isAdmin());
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(userId) && isOwner(userId) && isValidStaffRole(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        (isBootstrappedAdmin() || incoming().role == 'teacher');
+      allow update: if isValidId(userId) && isValidStaffRole(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerified() && (isOwner(adminId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(adminId) && isValidAdminGrant(incoming()) &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || (isBootstrappedAdmin() && isOwner(adminId)));
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'className', 'rollNumber', 'qrPayload', 'updatedAt']);
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    match /teachers/{teacherId} {
+      allow get: if isValidId(teacherId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(teacherId) && isAdmin() && isValidTeacher(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(teacherId) && isAdmin() && isValidTeacher(incoming()) &&
+        incoming().teacherId == existing().teacherId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'subjects', 'assignedClasses', 'qrPayload', 'updatedAt']);
+      allow delete: if isValidId(teacherId) && isAdmin();
+    }
+
+    match /timetable/{periodId} {
+      allow get: if isValidId(periodId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(periodId) && (isAdmin() || isPrincipal()) && isValidTimetablePeriod(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(periodId) && (isAdmin() || isPrincipal()) && isValidTimetablePeriod(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dayOfWeek', 'periodNumber', 'startTime', 'endTime', 'subject', 'teacherId', 'teacherName', 'className', 'isBreak', 'gracePeriodMinutes', 'updatedAt']);
+      allow delete: if isValidId(periodId) && (isAdmin() || isPrincipal());
+    }
+
+    match /attendance/{recordId} {
+      allow get: if isValidId(recordId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(recordId) && isRoomStaff() && isValidAttendance(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(recordId) && isAdmin() && isValidAttendance(incoming()) &&
+        incoming().personId == existing().personId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'entryTime', 'periodNumber']);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /classroom_status/{docId} {
+      allow get: if isValidId(docId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(docId) && docId == 'room_101' && isRoomStaff() && isValidClassroomStatus(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'room_101' && isRoomStaff() && isValidClassroomStatus(incoming()) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['occupied', 'occupantCount', 'teacherPresent', 'activeTeacherId', 'activeTeacherName', 'currentPeriodNumber', 'lastEntryAt', 'emptySince', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    match /sensor_data/{readingId} {
+      allow get: if isValidId(readingId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(readingId) && (isAdmin() || isCoordinator()) && isValidSensorReading(incoming()) &&
+        incoming().recordedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(readingId) && isAdmin();
+    }
+
+    match /automation_settings/{docId} {
+      allow get: if isValidId(docId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(docId) && docId == 'room_101' && (isAdmin() || isCoordinator()) && isValidAutomationSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'room_101' && (isAdmin() || isCoordinator()) && isValidAutomationSettings(incoming()) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['automationEnabled', 'lightsState', 'lightsMode', 'lightsEntryAuto', 'fanState', 'fanMode', 'fanEntryAuto', 'fanTempAuto', 'fanOnTemp', 'acState', 'acMode', 'acOnTemp', 'acOffTemp', 'occupancyShutdownDelaySec', 'manualOverrideDurationMin', 'manualOverrideUntil', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    match /device_status/{docId} {
+      allow get: if isValidId(docId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(docId) && docId == 'room_101' && (isAdmin() || isCoordinator()) && isValidDeviceStatus(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'room_101' && (isAdmin() || isCoordinator()) && isValidDeviceStatus(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['esp32Connected', 'lastSeen', 'lastError', 'firmwareVersion', 'ipAddress', 'cameraBridgeConnected', 'cameraLastSeen', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(notificationId) && isRoomStaff() && isValidNotification(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().type == existing().type &&
+        incoming().recipientRole == existing().recipientRole &&
+        incoming().dedupeKey == existing().dedupeKey &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().status != 'resolved' && isRoomStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAt']))
+        );
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow get: if isValidId(docId) && isRoomStaff();
+      allow list: if isVerified() && existing().classroomId == 'room_101';
+      allow create: if isValidId(docId) && docId == 'room_101' && isAdmin() && isValidRoomSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && docId == 'room_101' && isAdmin() && isValidRoomSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['classroomName', 'noiseThreshold', 'noiseDurationSec', 'teacherGracePeriodMin', 'studentLateGraceMin', 'principalAlertsEnabled', 'coordinatorAlertsEnabled', 'autoResolveTeacherAlerts', 'hardwareEndpointUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}
